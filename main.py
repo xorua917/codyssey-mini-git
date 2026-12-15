@@ -1,5 +1,6 @@
 """In-memory commit history, branch management, and graph queries."""
 
+import argparse
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -7,8 +8,11 @@ from itertools import count
 from pathlib import Path
 from random import Random
 import shlex
+from shutil import get_terminal_size
+from textwrap import wrap
 from time import perf_counter_ns
 from typing import Callable, Iterable, Iterator, Sequence, TypeVar
+from unicodedata import category, east_asian_width
 
 
 class CommandError(Exception):
@@ -295,15 +299,72 @@ def require_args(args: list[str], amount: int) -> None:
         raise CommandError("Invalid args")
 
 
-def print_log(commits: Iterable[Commit]) -> None:
+def text_lines(text: str, width: int) -> Iterator[str]:
+    """Wrap terminal text by physical columns, using a space when one fits."""
+    text = text.expandtabs(4).strip()
+    start = end = columns = 0
+    last_space = -1
+    while end < len(text):
+        character = text[end]
+        kind = category(character)
+        cells = 0 if kind.startswith("M") or kind == "Cf" else 1
+        if cells and east_asian_width(character) in ("F", "W"):
+            cells = 2
+        if columns + cells > width and start < end:
+            stop = last_space if last_space > start and not character.isspace() else end
+            yield text[start:stop].rstrip()
+            start = stop
+            while start < len(text) and text[start].isspace():
+                start += 1
+            end = start
+            columns = 0
+            last_space = -1
+            continue
+        if character.isspace():
+            last_space = end
+        columns += cells
+        end += 1
+    if start < end:
+        yield text[start:end]
+
+
+def print_text(text: str, width: int, indent: str = "  ") -> None:
+    for line in text_lines(text, max(1, width - len(indent))):
+        print(f"{indent}{line}")
+
+
+def print_hashes(label: str, hashes: Iterable[str], width: int | None, separator: str = " ") -> None:
+    """Show graph results while keeping each hash intact at narrow widths."""
+    values = separator.join(hashes)
+    line = f"{label}: {values}"
+    if width is None or len(line) <= width:
+        print(line)
+        return
+    print(f"{label}:")
+    for row in wrap(values, width=max(1, width - 2), break_long_words=False, break_on_hyphens=False):
+        print(f"  {row}")
+
+
+def print_log(commits: Iterable[Commit], compact_width: int | None = None) -> None:
     """Show each commit with its author, timestamp, and parent hashes."""
     printed = False
     for commit in commits:
+        if compact_width is None:
+            print(f"commit {commit.hash} ({commit.author}, {commit.timestamp.isoformat()})")
+            print(f"  {commit.message}")
+            if len(commit.parents) > 1:
+                print(f"  Parents: {' '.join(commit.parents)}")
+        else:
+            print("" if printed else "Commit history")
+            print(commit.hash)
+            print_text(commit.message, compact_width)
+            timestamp = commit.timestamp.isoformat(sep=" ", timespec="seconds").replace("+00:00", "Z")
+            print_text(f"{commit.author} / {timestamp}", compact_width)
+            if commit.parents:
+                print_hashes("  Parents", commit.parents, compact_width)
+            else:
+                print("  Root commit")
         printed = True
-        print(f"commit {commit.hash} ({commit.author}, {commit.timestamp.isoformat()})")
-        print(f"  {commit.message}")
-        if len(commit.parents) > 1:
-            print(f"  Parents: {' '.join(commit.parents)}")
     if not printed:
         print("No commits")
 
@@ -311,8 +372,9 @@ def print_log(commits: Iterable[Commit]) -> None:
 class MiniGitShell:
     """Parse one line and map REPL commands to the repository and algorithms."""
 
-    def __init__(self) -> None:
+    def __init__(self, compact_width: int | None = None) -> None:
         self.repository: Repository | None = None
+        self.compact_width = compact_width
 
     def execute(self, line: str) -> bool:
         """Run a command and return True only when the session should exit."""
@@ -379,18 +441,26 @@ class MiniGitShell:
                 if command == "MERGE":
                     print(f"Parents: {' '.join(commit.parents)}")
             case "LOG":
+                commits: Iterable[Commit]
                 if not args:
-                    print_log(repo.topological_log())
+                    commits = repo.topological_log()
                 elif args[0] == "--sort-by=date":
-                    print_log(merge_sort(repo.commits.values(), key=lambda item: item.timestamp))
+                    commits = merge_sort(repo.commits.values(), key=lambda item: item.timestamp)
                 else:
-                    print_log(merge_sort(repo.commits.values(), key=lambda item: item.author))
+                    commits = merge_sort(repo.commits.values(), key=lambda item: item.author)
+                print_log(commits, self.compact_width)
             case "PATH":
                 route = repo.path(*args)
-                print(f"Path: {' -> '.join(route)}" if route else "No path")
+                if route:
+                    print_hashes("Path", route, self.compact_width, separator=" -> ")
+                else:
+                    print("No path")
             case "ANCESTORS":
                 parents = list(repo.ancestors(args[0]))
-                print(f"Ancestors: {' '.join(parents)}" if parents else "No ancestors")
+                if parents:
+                    print_hashes("Ancestors", parents, self.compact_width)
+                else:
+                    print("No ancestors")
             case "SEARCH":
                 query = args[0]
                 if query.startswith("--author="):
@@ -404,12 +474,24 @@ class MiniGitShell:
                 hashes = list(matches)
                 print(f"Found {len(hashes)} commit(s)")
                 for commit_hash in hashes:
-                    print(f"  {commit_hash}: {repo.commits[commit_hash].message}")
+                    message = repo.commits[commit_hash].message
+                    if self.compact_width is None:
+                        print(f"  {commit_hash}: {message}")
+                    else:
+                        print(f"  {commit_hash}")
+                        print_text(message, self.compact_width, indent="    ")
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """Read commands until quit, exit, or end of input."""
-    shell = MiniGitShell()
+    parser = argparse.ArgumentParser(description="Explore an in-memory commit history.")
+    parser.add_argument(
+        "--view", choices=("standard", "compact"), default="standard",
+        help="presentation for history, search, and graph queries",
+    )
+    options = parser.parse_args(argv)
+    compact_width = get_terminal_size().columns if options.view == "compact" else None
+    shell = MiniGitShell(compact_width=compact_width)
     while True:
         try:
             if shell.execute(input("mini-git> ")):
