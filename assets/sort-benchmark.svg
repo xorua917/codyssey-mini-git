@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="324" viewBox="0 0 700 324" role="img" aria-labelledby="title desc">
+  <title id="title">Sort benchmark</title>
+  <desc id="desc">Mean elapsed time over three runs, logarithmic scale. 256 items: merge sort 0.160 ms, insertion sort 0.645 ms; 1,024 items: merge sort 0.899 ms, insertion sort 13.276 ms; 4,096 items: merge sort 4.405 ms, insertion sort 227.439 ms.</desc>
+  <rect x="1" y="1" width="698" height="322" rx="16" fill="#111E2B" stroke="#415A6E" stroke-width="2"/>
+  <g font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+    <text x="30" y="45" fill="#EFF6FF" font-size="28" font-weight="650">Sort benchmark</text>
+    <circle cx="40" cy="77" r="7" fill="#74DEC8"/>
+    <text x="56" y="84" fill="#CBDAE6" font-size="21">Merge sort</text>
+    <path d="M231 69l8 8-8 8-8-8z" fill="#FFC482"/>
+    <text x="247" y="84" fill="#CBDAE6" font-size="21">Insertion sort</text>
+    <text x="120" y="120" text-anchor="end" fill="#AAC2D3" font-size="18">Items</text>
+    <path d="M146 110v145" stroke="#34495B"/>
+    <text x="146" y="281" text-anchor="middle" fill="#CBDAE6" font-size="19">0.1</text>
+    <path d="M272 110v145" stroke="#34495B"/>
+    <text x="272" y="281" text-anchor="middle" fill="#CBDAE6" font-size="19">1</text>
+    <path d="M398 110v145" stroke="#34495B"/>
+    <text x="398" y="281" text-anchor="middle" fill="#CBDAE6" font-size="19">10</text>
+    <path d="M524 110v145" stroke="#34495B"/>
+    <text x="524" y="281" text-anchor="middle" fill="#CBDAE6" font-size="19">100</text>
+    <path d="M650 110v145" stroke="#34495B"/>
+    <text x="650" y="281" text-anchor="middle" fill="#CBDAE6" font-size="19">1,000</text>
+    <text x="120" y="150" text-anchor="end" fill="#EFF6FF" font-size="25" font-family="Consolas, monospace">256</text>
+    <path d="M171.72 142H248.00" stroke="#8198AA" stroke-width="2"/>
+    <circle cx="171.72" cy="142" r="9" fill="#74DEC8" stroke="#111E2B" stroke-width="2"/>
+    <path d="M248.00 132l10 10-10 10-10-10z" fill="#FFC482" stroke="#111E2B" stroke-width="2"/>
+    <text x="120" y="195" text-anchor="end" fill="#EFF6FF" font-size="25" font-family="Consolas, monospace">1,024</text>
+    <path d="M266.17 187H413.51" stroke="#8198AA" stroke-width="2"/>
+    <circle cx="266.17" cy="187" r="9" fill="#74DEC8" stroke="#111E2B" stroke-width="2"/>
+    <path d="M413.51 177l10 10-10 10-10-10z" fill="#FFC482" stroke="#111E2B" stroke-width="2"/>
+    <text x="120" y="240" text-anchor="end" fill="#EFF6FF" font-size="25" font-family="Consolas, monospace">4,096</text>
+    <path d="M353.14 232H568.96" stroke="#8198AA" stroke-width="2"/>
+    <circle cx="353.14" cy="232" r="9" fill="#74DEC8" stroke="#111E2B" stroke-width="2"/>
+    <path d="M568.96 222l10 10-10 10-10-10z" fill="#FFC482" stroke="#111E2B" stroke-width="2"/>
+    <text x="398" y="307" text-anchor="middle" fill="#AAC2D3" font-size="19">Mean time (ms) · logarithmic scale</text>
+  </g>
+</svg>

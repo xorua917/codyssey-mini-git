@@ -1,0 +1,4 @@
+mini-git> Items    Merge sort    Insertion sort (ms)
+  256         0.160             0.645
+ 1024         0.899            13.276
+ 4096         4.405           227.439

@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from unicodedata import category, east_asian_width
 import unittest
 from unittest.mock import patch
 
@@ -167,11 +168,14 @@ class AlgorithmTests(unittest.TestCase):
 
 
 class ReplTests(unittest.TestCase):
-    def run_cli(self, commands: str) -> str:
+    def run_cli(self, commands: str, *args: str, columns: int | None = None) -> str:
+        environment = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+        if columns is not None:
+            environment["COLUMNS"] = str(columns)
         result = subprocess.run(
-            [sys.executable, "-I", "-S", "-X", "utf8", str(ENTRY)],
+            [sys.executable, "-I", "-S", "-X", "utf8", str(ENTRY), *args],
             cwd=ENTRY.parent, input=commands, encoding="utf-8", capture_output=True,
-            env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=10,
+            env=environment, timeout=10,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
@@ -198,6 +202,41 @@ class ReplTests(unittest.TestCase):
         ):
             self.assertIn(text, output)
         self.assertNotIn("after quit", output)
+
+    def test_compact_history_and_search_wrap_mixed_width_text(self) -> None:
+        word = "한글긴메시지" * 8
+        message = f"검색 Cafe\u0301 {word}"
+        output = self.run_cli(
+            f'INIT "김 코디"\nCOMMIT "{message}"\nLOG\nSEARCH 검색\nQUIT\n',
+            "--view", "compact", columns=40,
+        )
+        history, search = output.split("mini-git> Commit history\n", 1)[1].split("mini-git> Found 1 commit(s)\n")
+        search = search.split("mini-git> ", 1)[0]
+        self.assertIn("00000001\n", history)
+        self.assertIn("  김 코디 / ", history)
+        self.assertIn("  Root commit\n", history)
+        self.assertIn("  00000001\n", search)
+        self.assertIn("Cafe\u0301", search)
+        self.assertIn(word, "".join(search.split()))
+        for line in (history + search).splitlines():
+            columns = sum(
+                2 if east_asian_width(character) in ("F", "W") else 1
+                for character in line if not category(character).startswith("M")
+            )
+            self.assertLessEqual(columns, 40, line)
+
+    def test_compact_paths_and_ancestors_keep_entire_hashes(self) -> None:
+        output = self.run_cli(
+            "INIT Alex\n" + "COMMIT note\n" * 6
+            + "PATH 00000001 00000006\nANCESTORS 00000006\nQUIT\n",
+            "--view", "compact", columns=28,
+        )
+        route, ancestors = output.split("mini-git> Path:\n", 1)[1].split("mini-git> Ancestors:\n")
+        ancestors = ancestors.split("mini-git> ", 1)[0]
+        expected = [f"{number:08x}" for number in range(1, 7)]
+        self.assertEqual(route.replace("->", "").split(), expected)
+        self.assertEqual(ancestors.split(), expected[:-1])
+        self.assertLessEqual(max(map(len, (route + ancestors).splitlines())), 28)
 
     def test_errors_are_consistent_and_preserve_the_session(self) -> None:
         output = self.run_cli(
