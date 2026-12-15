@@ -1,6 +1,7 @@
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
 import io
+from itertools import count
 import os
 from pathlib import Path
 import subprocess
@@ -79,17 +80,24 @@ class GraphTests(unittest.TestCase):
         with self.assertRaisesRegex(main.CommandError, "^Unknown commit: missing$"):
             repo.path(first.hash, "missing")
 
-    def test_ancestors_visit_shared_history_once(self) -> None:
+    def test_ancestors_show_shared_history_once_in_hash_order(self) -> None:
         repo, root, feature, tip, merge = diamond()
-        self.assertCountEqual(repo.ancestors(merge), [root, feature, tip])
+        self.assertEqual(list(repo.ancestors(merge)), [root, feature, tip])
         self.assertEqual(list(repo.ancestors(root)), [])
+
+    def test_ancestors_compare_hex_strings_when_hash_width_grows(self) -> None:
+        with patch("main.count", return_value=count(0xfffffffe)):
+            repo = main.Repository("Alice")
+        hashes = [repo.commit("Note").hash for _ in range(4)]
+        self.assertEqual(hashes, ["fffffffe", "ffffffff", "100000000", "100000001"])
+        self.assertEqual(list(repo.ancestors(hashes[-1])), ["100000000", "fffffffe", "ffffffff"])
 
     def test_deep_history_has_unique_hashes_and_iterative_traversal(self) -> None:
         repo = main.Repository("Alice")
         hashes = [repo.commit("Note").hash for _ in range(1_600)]
         self.assertEqual(len(set(hashes)), 1_600)
         self.assertEqual(repo.path(hashes[0], hashes[-1]), hashes)
-        self.assertEqual(list(repo.ancestors(hashes[-1])), hashes[-2::-1])
+        self.assertEqual(list(repo.ancestors(hashes[-1])), hashes[:-1])
         self.assertEqual([item.hash for item in repo.topological_log()], hashes)
 
     def test_merge_records_two_tips_and_updates_index(self) -> None:
@@ -115,6 +123,13 @@ class GraphTests(unittest.TestCase):
 
 
 class AlgorithmTests(unittest.TestCase):
+    def test_walk_graph_switches_frontier_strategy_and_visits_once(self) -> None:
+        graph = {"a": ("b", "c"), "b": ("e",), "c": ("d",), "d": ("e",), "e": ("a",)}
+        self.assertEqual(main.walk_graph("a", graph.__getitem__), {"a": 0, "b": 1, "c": 1, "d": 2, "e": 2})
+        self.assertEqual(main.walk_graph("a", graph.__getitem__, depth_first=True),
+                         {"a": 0, "b": 1, "c": 1, "d": 2, "e": 3})
+        self.assertEqual(main.walk_graph("a", graph.__getitem__, stop_at="b"), {"a": 0, "b": 1, "c": 1})
+
     def test_index_keeps_word_boundaries_and_phrase_order(self) -> None:
         repo = main.Repository("Alice Kim")
         match = repo.commit("Fix   LOGIN   Login")
@@ -179,7 +194,7 @@ class ReplTests(unittest.TestCase):
             "[feature 00000002] Add 로그인 기능", "[main 00000004] Merge branch feature",
             "Parents: 00000003 00000002", "Found 1 commit(s)\n  00000002: Add 로그인 기능",
             "Found 4 commit(s)", "commit 00000001 (김 코디,", "  First note",
-            "Path: 00000004 -> 00000002 -> 00000001", "Ancestors: 00000003 00000001 00000002",
+            "Path: 00000004 -> 00000002 -> 00000001", "Ancestors: 00000001 00000002 00000003",
         ):
             self.assertIn(text, output)
         self.assertNotIn("after quit", output)

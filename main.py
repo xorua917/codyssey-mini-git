@@ -61,6 +61,30 @@ class InvertedIndex:
                     yield commit_hash
 
 
+def walk_graph(
+    start: str,
+    neighbors: Callable[[str], Iterable[str]],
+    *,
+    depth_first: bool = False,
+    stop_at: str | None = None,
+) -> dict[str, int]:
+    """Record discovery depths using a FIFO queue or a LIFO stack.
+
+    Return once stop_at has been discovered if an end point is supplied.
+    """
+    depths = {start: 0}
+    frontier = deque([start])
+    take_next = frontier.pop if depth_first else frontier.popleft
+    while frontier and (stop_at is None or stop_at not in depths):
+        current = take_next()
+        next_depth = depths[current] + 1
+        for neighbor in neighbors(current):
+            if neighbor not in depths:
+                depths[neighbor] = next_depth
+                frontier.append(neighbor)
+    return depths
+
+
 class Repository:
     """Keep branch tips, the commit DAG, and its search index in memory."""
 
@@ -93,6 +117,7 @@ class Repository:
 
     def _record(self, message: str, parents: tuple[str, ...]) -> Commit:
         """Link only to existing commits, keeping all edges acyclic."""
+        # Hex formatting pads small IDs and keeps every digit as the counter grows.
         commit_hash = f"{next(self._numbers):08x}"
         commit = Commit(commit_hash, message, self.author, datetime.now(timezone.utc), parents)
         self.commits[commit_hash] = commit
@@ -134,22 +159,18 @@ class Repository:
                 if outstanding[child] == 0:
                     ready.append(child)
 
+    def _parents(self, commit_hash: str) -> tuple[str, ...]:
+        return self.commits[commit_hash].parents
+
     def _neighbors(self, commit_hash: str) -> Iterator[str]:
-        yield from self.commits[commit_hash].parents
+        yield from self._parents(commit_hash)
         yield from self.children[commit_hash]
 
     def path(self, start: str, end: str) -> list[str] | None:
         """Find distance to the target by BFS, then take the least valid next hash."""
         self._require_commit(start)
         self._require_commit(end)
-        distances = {end: 0}
-        queue = deque([end])
-        while queue and start not in distances:
-            current = queue.popleft()
-            for neighbor in self._neighbors(current):
-                if neighbor not in distances:
-                    distances[neighbor] = distances[current] + 1
-                    queue.append(neighbor)
+        distances = walk_graph(end, self._neighbors, stop_at=start)
         if start not in distances:
             return None
 
@@ -161,15 +182,11 @@ class Repository:
         return route
 
     def ancestors(self, commit_hash: str) -> Iterator[str]:
-        """Walk parent edges with DFS, visiting a shared ancestor once."""
-        stack = list(reversed(self._require_commit(commit_hash).parents))
-        seen = set()
-        while stack:
-            parent = stack.pop()
-            if parent not in seen:
-                seen.add(parent)
-                yield parent
-                stack.extend(reversed(self.commits[parent].parents))
+        """Yield each proper ancestor once in ascending lexicographic hash order."""
+        self._require_commit(commit_hash)
+        reached = walk_graph(commit_hash, self._parents, depth_first=True)
+        del reached[commit_hash]
+        yield from merge_sort(reached, key=str)
 
 
 Item = TypeVar("Item")
